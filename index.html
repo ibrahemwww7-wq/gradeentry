@@ -324,6 +324,14 @@ label.f + input, label.f + select{width:100%}
 .year .halves{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .year .halves .btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px}
 .year .halves small{font-size:11px;opacity:.75}
+.year .dept{border-top:1px dashed var(--border);margin-top:10px;padding-top:8px}
+.year .dept.cur>.row b{color:var(--accent)}
+.dept-bar{display:flex;flex:1;min-width:0;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.dept-bar[hidden]{display:none}
+.dept-bar::-webkit-scrollbar{display:none}
+.dept-bar button{flex:none;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:5px 14px;font-size:14px;font-weight:600;white-space:nowrap}
+.dept-bar button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.dept-bar button.add{color:var(--accent);border-style:dashed}
 .scard .grades{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
 .scard .grades label{font-size:13px;color:var(--muted);display:block;margin-bottom:2px}
 .scard .grades input{width:100%;text-align:center;font-size:18px}
@@ -348,7 +356,7 @@ label.f + input, label.f + select{width:100%}
 <header class="top">
   <div class="wrap">
     <div class="brand">رصد الدرجات<small id="courseName"></small></div>
-    <button class="term-btn" id="termBtn" hidden title="السنة الدراسية ونصف السنة"></button>
+    <button class="term-btn" id="termBtn" hidden title="السنة الدراسية والقسم ونصف السنة"></button>
     <div class="grow"></div>
     <div class="status" id="status">…</div>
     <button class="btn small" id="btnRefresh" title="تحديث البيانات" aria-label="تحديث">⟳</button>
@@ -360,6 +368,9 @@ label.f + input, label.f + select{width:100%}
       <button data-view="tools">🧰 أدوات</button>
       <button data-view="settings">⚙️ الإعدادات</button>
     </nav>
+  </div>
+  <div class="wrap">
+    <div class="dept-bar" id="deptBar" role="tablist" aria-label="الأقسام" hidden></div>
   </div>
 </header>
 
@@ -848,6 +859,11 @@ const S = {
 };
 let backend = null;
 const HALF_LABELS = { 1: 'قبل نصف السنة', 2: 'بعد نصف السنة' };
+/** معرّف الملف المفتوح: "السنة:النصف" للقسم الأول (d0)، و"السنة:النصف:القسم" لبقية الأقسام */
+function parseTerm(t) { const [y, h, d] = String(t || '').split(':'); return { y, h, d: d || 'd0' }; }
+function makeTerm(y, h, d) { return y + ':' + h + (d && d !== 'd0' ? ':' + d : ''); }
+function yearDepts(yr) { return yr && yr.depts && yr.depts.length ? yr.depts : [{ id: 'd0', name: '', h1: yr ? yr.h1 : '', h2: yr ? yr.h2 : '' }]; }
+function deptName(d) { return (d && d.name) || 'القسم الأول'; }
 function defaultYearName() { const d = new Date(), y = d.getFullYear(); return d.getMonth() >= 7 ? y + '-' + (y + 1) : (y - 1) + '-' + y; }
 /** طابور التعديلات منفصل لكل خادم ولكل نصف سنة، فلا يضيع شيء عند التبديل */
 function qKey() { return 'grades.q:' + (backend ? (backend.kind === 'local' ? 'local' : backend.url) : '-') + '|' + (prefs.term || ''); }
@@ -864,7 +880,7 @@ const ERR_AR = {
   no_key: 'لم يُضبط مفتاح التصوير في الخادم', api_refused: 'رفض الذكاء الاصطناعي قراءة الصورة', api_truncated: 'الورقة طويلة جداً، صوّر نصفها',
   api_bad_json: 'تعذّر فهم رد الذكاء الاصطناعي', bad_field: 'حقل غير صالح', unknown_action: 'الخادم قديم: الصق Code.gs الجديد وانشر «إصداراً جديداً»',
   dup_num: 'يوجد طالب آخر بنفس الرقم', no_student: 'الطالب غير موجود (ربما حُذف)', bad_student: 'اكتب الاسم أو الرقم على الأقل',
-  dup_year: 'توجد سنة بهذا الاسم', bad_name: 'اكتب اسماً', no_year: 'السنة غير موجودة', storage_full: 'ذاكرة المتصفح ممتلئة — صدّر نسخة Excel ثم امسح بيانات قديمة',
+  dup_year: 'توجد سنة بهذا الاسم', bad_name: 'اكتب اسماً', no_year: 'السنة غير موجودة', dup_dept: 'يوجد قسم بهذا الاسم في هذه السنة', no_dept: 'القسم غير موجود', storage_full: 'ذاكرة المتصفح ممتلئة — صدّر نسخة Excel ثم امسح بيانات قديمة',
   timeout: 'انتهت مهلة الاتصال — ستُعاد المحاولة'
 };
 function errText(e) {
@@ -906,6 +922,8 @@ class RemoteBackend {
   years() { return this.call('years'); }
   createYear(name) { return this.call('createYear', { name }); }
   renameYear(id, name) { return this.call('renameYear', { id, name }); }
+  createDept(year, name) { return this.call('createDept', { year, name }); }
+  renameDept(year, id, name) { return this.call('renameDept', { year, id, name }); }
   addStudent(student) { return this.call('addStudent', { student }); }
   updateStudent(student) { return this.call('updateStudent', { student }); }
   deleteStudent(id) { return this.call('deleteStudent', { id }); }
@@ -922,14 +940,16 @@ class LocalBackend {
     let d = LS.get(this.key(), null);
     if (d) { d.logBase = d.logBase || 0; return d; }
     d = this.blank();
-    // بعد نصف السنة: ننسخ الطلاب والحقول من قبل نصف السنة (بلا درجات)
-    const [y, h] = String(prefs.term || 'y0:1').split(':');
-    if (h === '2') {
-      const o = LS.get(this.key(y + ':1'), null);
-      if (o) {
-        d.fields = o.fields; d.course = o.course; d.pass = o.pass || 0; d.round = o.round || '';
-        d.students = o.students.map(s => ({ id: 's' + Math.random().toString(36).slice(2, 12), num: s.num, name: s.name, section: s.section, g: {}, note: '', at: '', by: '' }));
-      }
+    // بعد نصف السنة: ننسخ الطلاب والحقول من قبل نصف السنة للقسم نفسه (بلا درجات)
+    const { y, h, d: dp } = parseTerm(prefs.term || 'y0:1');
+    const o = h === '2' ? LS.get(this.key(makeTerm(y, 1, dp)), null) : null;
+    if (o) {
+      d.fields = o.fields; d.course = o.course; d.pass = o.pass || 0; d.round = o.round || '';
+      d.students = o.students.map(s => ({ id: 's' + Math.random().toString(36).slice(2, 12), num: s.num, name: s.name, section: s.section, g: {}, note: '', at: '', by: '' }));
+    } else if (dp !== 'd0') {
+      // قسم جديد: المادة والحقول من القسم الأول (بلا طلاب)
+      const m = LS.get(this.key(makeTerm(y, 1)), null) || LS.get(this.key(makeTerm(y, 2)), null);
+      if (m) { d.fields = m.fields; d.course = m.course; d.pass = m.pass || 0; d.round = m.round || ''; }
     }
     return d;
   }
@@ -938,21 +958,49 @@ class LocalBackend {
     if (!LS.set(this.key(), d)) { const er = new Error('storage_full'); er.code = 'storage_full'; throw er; }
   }
   ver(d) { return d.logBase + d.log.length; }
-  async years() {
+  rawYears() {
     let ys = LS.get('grades.years', null);
     if (!ys) { ys = [{ id: 'y0', name: defaultYearName() }]; LS.set('grades.years', ys); }
-    return { ok: true, years: ys.map(y => ({ id: y.id, name: y.name, h1: LS.get(this.key(y.id + ':1'), null) ? 'local' : '', h2: LS.get(this.key(y.id + ':2'), null) ? 'local' : '' })) };
+    return ys;
+  }
+  async years() {
+    const has = t => LS.get(this.key(t), null) ? 'local' : '';
+    return { ok: true, depts: true, years: this.rawYears().map(y => {
+      const depts = [{ id: 'd0', name: y.dname || '' }].concat(y.depts || []).map(d => ({ id: d.id, name: d.name, h1: has(makeTerm(y.id, 1, d.id)), h2: has(makeTerm(y.id, 2, d.id)) }));
+      return { id: y.id, name: y.name, h1: depts[0].h1, h2: depts[0].h2, depts };
+    }) };
   }
   async createYear(name) {
     name = String(name || '').trim(); if (!name) throw Object.assign(new Error('bad_name'), { code: 'bad_name' });
-    const ys = (await this.years()).years.map(y => ({ id: y.id, name: y.name }));
+    const ys = this.rawYears();
     if (ys.some(y => y.name === name)) throw Object.assign(new Error('dup_year'), { code: 'dup_year' });
-    const id = 'y' + Math.random().toString(36).slice(2, 10);
-    ys.push({ id, name }); LS.set('grades.years', ys);
+    const id = 'y' + Math.random().toString(36).slice(2, 10), prev = ys[ys.length - 1];
+    ys.push({ id, name, dname: prev ? prev.dname || '' : '', depts: prev ? (prev.depts || []).map(d => ({ id: d.id, name: d.name })) : [] });
+    LS.set('grades.years', ys);
     return { ok: true, id };
   }
   async renameYear(id, name) {
-    const ys = (await this.years()).years.map(y => ({ id: y.id, name: y.id === id ? String(name).trim() : y.name }));
+    const ys = this.rawYears(); const y = ys.find(x => x.id === id);
+    if (y) y.name = String(name).trim();
+    LS.set('grades.years', ys); return { ok: true };
+  }
+  async createDept(year, name) {
+    name = String(name || '').trim().slice(0, 40); if (!name) throw Object.assign(new Error('bad_name'), { code: 'bad_name' });
+    const ys = this.rawYears(); const y = ys.find(x => x.id === year);
+    if (!y) throw Object.assign(new Error('no_year'), { code: 'no_year' });
+    if ([y.dname || ''].concat((y.depts || []).map(d => d.name)).includes(name)) throw Object.assign(new Error('dup_dept'), { code: 'dup_dept' });
+    const id = 'd' + Math.random().toString(36).slice(2, 10);
+    (y.depts = y.depts || []).push({ id, name }); LS.set('grades.years', ys);
+    return { ok: true, id };
+  }
+  async renameDept(year, id, name) {
+    name = String(name || '').trim().slice(0, 40); if (!name) throw Object.assign(new Error('bad_name'), { code: 'bad_name' });
+    const ys = this.rawYears(); const y = ys.find(x => x.id === year);
+    if (!y) throw Object.assign(new Error('no_year'), { code: 'no_year' });
+    const names = [y.dname || ''].concat((y.depts || []).map(d => d.name));
+    const d = id === 'd0' ? null : (y.depts || []).find(x => x.id === id);
+    if (name !== (d ? d.name : y.dname || '') && names.includes(name)) throw Object.assign(new Error('dup_dept'), { code: 'dup_dept' });
+    if (d) d.name = name; else y.dname = name;
     LS.set('grades.years', ys); return { ok: true };
   }
   async load() {
@@ -1317,6 +1365,7 @@ function showView(v) {
   ['welcome', 'entry', 'grid', 'tools', 'settings'].forEach(x => { $('view-' + x).hidden = x !== v; });
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $('tabs').hidden = v === 'welcome';
+  renderDeptBar();
   if (v === 'grid') renderGrid();
   if (v === 'tools') renderTools();
   if (v === 'settings') renderSettings();
@@ -2487,15 +2536,19 @@ async function loadYears() {
     else S.years = LS.get(cacheKey, null); // بلا إنترنت: آخر قائمة معروفة
   }
   if (S.years && S.years.length) {
-    const [y, h] = String(prefs.term).split(':');
-    if (!S.years.some(x => x.id === y) || (h !== '1' && h !== '2')) { prefs.term = S.years[0].id + ':1'; savePrefs(); }
+    const { y, h, d } = parseTerm(prefs.term);
+    const yr = S.years.find(x => x.id === y);
+    if (!yr || (h !== '1' && h !== '2') || !yearDepts(yr).some(x => x.id === d)) { prefs.term = makeTerm(S.years[0].id, 1); savePrefs(); }
   }
   renderTermBtn();
 }
+/** «القسم · النصف · السنة» إن كان في السنة أكثر من قسم أو للقسم اسم، وإلا «السنة · النصف» كما كان */
 function termLabel(t) {
-  const [y, h] = String(t || '').split(':');
+  const { y, h, d } = parseTerm(t);
   const yr = (S.years || []).find(x => x.id === y);
-  return yr ? yr.name + ' · ' + HALF_LABELS[h] : '';
+  if (!yr) return '';
+  const ds = yearDepts(yr), dp = ds.find(x => x.id === d);
+  return ds.length > 1 || (dp && dp.name) ? deptName(dp) + ' · ' + HALF_LABELS[h] + ' · ' + yr.name : yr.name + ' · ' + HALF_LABELS[h];
 }
 function renderTermBtn() {
   const b = $('termBtn');
@@ -2503,6 +2556,38 @@ function renderTermBtn() {
   b.hidden = !lab;
   b.textContent = '📅 ' + lab;
   document.body.classList.toggle('has-term', !!lab);
+  renderDeptBar();
+}
+/** شريط الأقسام: ضغطة واحدة للانتقال إلى قسم آخر في السنة نفسها ونصف السنة نفسه */
+function renderDeptBar() {
+  const bar = $('deptBar');
+  const { y, h, d } = parseTerm(prefs.term);
+  const yr = (S.years || []).find(x => x.id === y);
+  const ds = yr ? yearDepts(yr) : [];
+  bar.hidden = !yr || ds.length < 2 || $('tabs').hidden;
+  if (bar.hidden) return;
+  bar.replaceChildren(...ds.map(x => el('button', { class: x.id === d ? 'on' : '', role: 'tab', 'aria-selected': x.id === d ? 'true' : 'false', text: deptName(x),
+    onclick: () => { if (x.id !== d) switchTerm(makeTerm(y, h, x.id)); } })),
+    el('button', { class: 'add', text: '➕ قسم', title: 'إضافة قسم جديد لهذه السنة', onclick: () => addDept(yr) }));
+  const on = bar.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+async function addDept(yr, after) {
+  const ds = yearDepts(yr);
+  try {
+    // أول قسم إضافي: نسمّي القسم الحالي أولاً حتى يتميّز عن الجديد
+    if (ds.length === 1 && !ds[0].name) {
+      const cur = prompt('ما اسم القسم الحالي (الذي فيه طلابك الآن)؟', '');
+      if (cur === null) return;
+      if (cur.trim()) await backend.renameDept(yr.id, 'd0', cur.trim());
+    }
+    const nm = prompt('اسم القسم الجديد', '');
+    if (!nm || !nm.trim()) { await loadYears(); if (after) after(); return; }
+    const r = await backend.createDept(yr.id, nm.trim());
+    await loadYears();
+    if (after) after();
+    const { h } = parseTerm(prefs.term);
+    await switchTerm(makeTerm(yr.id, parseTerm(prefs.term).y === yr.id ? h : 1, r.id));
+  } catch (e) { toast(errText(e), { error: true }); }
 }
 async function switchTerm(t) {
   if (t === prefs.term) return;
@@ -2517,39 +2602,56 @@ async function switchTerm(t) {
   showView('entry');
   setStatus('busy', 'جارٍ فتح ' + termLabel(t) + '…');
   await fullLoad(true);
-  toast('📅 ' + termLabel(t) + (left ? ' — بقيت ' + left + ' تعديلات من النصف السابق وستُرسل عند العودة إليه' : ''), { ms: 4000 });
+  toast('📅 ' + termLabel(t) + (left ? ' — بقيت ' + left + ' تعديلات في الملف السابق وستُرسل عند العودة إليه' : ''), { ms: 4000 });
 }
 /** نصف السنة الذي فُتح صار له ملف — حتى لا يظهر «جديد» دون إعادة طلب السنوات */
 function markTermMade(t) {
-  const [y, h] = String(t || '').split(':');
+  const { y, h, d } = parseTerm(t);
   const yr = (S.years || []).find(x => x.id === y);
-  if (yr && (h === '1' || h === '2') && !yr['h' + h]) yr['h' + h] = 'open';
+  if (!yr || (h !== '1' && h !== '2')) return;
+  if (d === 'd0' && !yr['h' + h]) yr['h' + h] = 'open';
+  const dp = (yr.depts || []).find(x => x.id === d);
+  if (dp && !dp['h' + h]) dp['h' + h] = 'open';
 }
 function openTermPicker() {
   markTermMade(prefs.term);
   if (!S.years) return;
   const list = el('div');
   const draw = () => {
+    const cur = parseTerm(prefs.term);
     list.replaceChildren(...S.years.slice().reverse().map(y => {
-      const cur = String(prefs.term).split(':')[0] === y.id;
-      const half = h => {
-        const t = y.id + ':' + h, on = prefs.term === t, made = !!y['h' + h];
+      const ds = yearDepts(y), multi = ds.length > 1 || !!ds[0].name;
+      const half = (dp, h) => {
+        const t = makeTerm(y.id, h, dp.id), on = prefs.term === t, made = !!dp['h' + h];
         return el('button', { class: 'btn' + (on ? ' primary' : ''), onclick: () => { dlg.close(); switchTerm(t); } },
           el('b', { text: HALF_LABELS[h] }), el('small', { text: on ? 'مفتوح الآن' : (made ? 'فتح' : 'جديد — يُنشأ عند فتحه') }));
       };
-      return el('div', { class: 'year' + (cur ? ' cur' : '') },
+      const deptBlock = dp => {
+        const halves = el('div', { class: 'halves' }, half(dp, 1), half(dp, 2));
+        if (!multi) return halves;
+        return el('div', { class: 'dept' + (cur.y === y.id && cur.d === dp.id ? ' cur' : '') },
+          el('div', { class: 'row' }, el('b', { class: 'grow', text: '🏛️ ' + deptName(dp) }),
+            el('button', { class: 'btn small', text: '✏️', title: 'تسمية القسم', 'aria-label': 'تسمية القسم', onclick: async () => {
+              const nm = prompt('اسم القسم', dp.name || '');
+              if (!nm || !nm.trim() || nm.trim() === dp.name) return;
+              try { await backend.renameDept(y.id, dp.id, nm.trim()); await loadYears(); draw(); renderTermBtn(); } catch (e) { toast(errText(e), { error: true }); }
+            } })),
+          halves);
+      };
+      return el('div', { class: 'year' + (cur.y === y.id ? ' cur' : '') },
         el('div', { class: 'row' }, el('b', { class: 'grow', text: '📅 ' + y.name }),
           el('button', { class: 'btn small', text: '✏️ تسمية', onclick: async () => {
             const nm = prompt('اسم السنة الدراسية', y.name);
             if (!nm || !nm.trim() || nm.trim() === y.name) return;
-            try { await backend.renameYear(y.id, nm.trim()); await loadYears(); draw(); } catch (e) { toast(errText(e), { error: true }); }
+            try { await backend.renameYear(y.id, nm.trim()); await loadYears(); draw(); renderTermBtn(); } catch (e) { toast(errText(e), { error: true }); }
           } })),
-        el('div', { class: 'halves' }, half(1), half(2)));
+        ...ds.map(deptBlock),
+        el('div', { class: 'row', style: 'margin-top:8px' }, el('button', { class: 'btn small', text: '➕ قسم جديد', onclick: () => { dlg.close(); addDept(y); } })));
     }));
   };
   const nameIn = el('input', { placeholder: 'مثلاً ' + defaultYearName(), 'aria-label': 'اسم السنة الجديدة' });
   const body = el('div', {},
-    el('p', { class: 'muted small', style: 'margin-top:0', text: 'لكل سنة نصفان، ولكل نصف ملف مستقل بطلابه ودرجاته وملاحظاته. عند فتح «بعد نصف السنة» أول مرة تُنسخ إليه أسماء الطلاب من «قبل نصف السنة» (بلا درجات).' }),
+    el('p', { class: 'muted small', style: 'margin-top:0', text: 'في كل سنة يمكنكِ إضافة أقسام بالأسماء التي تريدينها، ولكل قسم نصفان، ولكل نصف ملف مستقل بطلابه ودرجاته وملاحظاته وإحصاءاته. عند فتح «بعد نصف السنة» أول مرة تُنسخ إليه أسماء طلاب القسم من «قبل نصف السنة» (بلا درجات). والسنة الجديدة تبدأ بأسماء أقسام آخر سنة.' }),
     list,
     el('div', { class: 'card', style: 'margin-top:6px' }, el('b', { text: '➕ سنة دراسية جديدة' }),
       el('div', { class: 'row', style: 'margin-top:8px' }, nameIn, el('button', { class: 'btn primary', text: 'إنشاء', onclick: async () => {
