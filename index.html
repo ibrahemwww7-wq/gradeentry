@@ -6,6 +6,11 @@
 <title>رصد الدرجات</title>
 <meta name="description" content="إدخال درجات الطلاب بسرعة: أزرار، صوت، تصوير، ومزامنة مع Google Sheets">
 <meta name="theme-color" content="#a3416a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الدرجات">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&family=Dancing+Script:wght@600;700&display=swap" rel="stylesheet">
@@ -3140,6 +3145,10 @@ function init() {
   schedulePoll();
 }
 init();
+</script>
+<script>
+// تثبيت البرنامج على الهاتف/الحاسبة (يعمل فقط من رابط http/https، لا من ملف مفتوح مباشرة)
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 </script>
 </body>
 </html>
